@@ -2,6 +2,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timezone
+from sqlalchemy import update
 from app.config import Settings
 from app.data.binance_rest import BinanceUSDMClient
 from app.data.binance_ws import BinanceKlineStream
@@ -16,6 +17,7 @@ class MarketDataCollector:
         self.settings, self.client = settings, client
         self._symbols: list[dict] = []
         self._stop = asyncio.Event()
+        self._orderbook_cursor = 0
 
     @property
     def symbols(self):
@@ -25,6 +27,7 @@ class MarketDataCollector:
         exchange, tickers = await asyncio.gather(self.client.exchange_info(), self.client.ticker_24h())
         self._symbols = eligible_symbols(exchange, tickers, self.settings.min_quote_volume_usdt)
         async with SessionLocal() as session:
+            await session.execute(update(Symbol).values(eligible=False))
             for item in self._symbols:
                 await session.merge(Symbol(**item, eligible=True, updated_at=datetime.now(timezone.utc)))
             await session.commit()
@@ -97,7 +100,13 @@ class MarketDataCollector:
         await asyncio.gather(*(fetch_symbol(s) for s in self.symbols))
 
     async def refresh_orderbooks(self):
-        chosen = self.symbols[:self.settings.orderbook_symbols_per_cycle]
+        symbols = self.symbols
+        if not symbols:
+            return
+        count = min(self.settings.orderbook_symbols_per_cycle, len(symbols))
+        start = self._orderbook_cursor % len(symbols)
+        chosen = (symbols + symbols)[start:start + count]
+        self._orderbook_cursor = (start + count) % len(symbols)
         semaphore = asyncio.Semaphore(self.settings.max_concurrent_requests)
         async def fetch_symbol(symbol):
             async with semaphore:
@@ -138,15 +147,34 @@ class MarketDataCollector:
                 pass
 
     async def _consume_klines(self):
-        while not self._stop.is_set():
-            if not self.symbols:
-                await asyncio.sleep(5)
-                continue
-            try:
-                async for event in BinanceKlineStream(self.settings).events(self.symbols):
+        active_symbols = []
+        stream_task = None
+        queue = asyncio.Queue(maxsize=20000)
+        async def consume(symbols):
+            async for event in BinanceKlineStream(self.settings).events(symbols):
+                await queue.put(event)
+        try:
+            while not self._stop.is_set():
+                current_symbols = self.symbols
+                if not current_symbols:
+                    await asyncio.sleep(5)
+                    continue
+                if current_symbols != active_symbols:
+                    if stream_task:
+                        stream_task.cancel()
+                        await asyncio.gather(stream_task, return_exceptions=True)
+                    active_symbols = current_symbols
+                    stream_task = asyncio.create_task(consume(active_symbols))
+                    log.info("Kline subscriptions refreshed for %d symbols", len(active_symbols))
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=10)
                     await self.save_kline_event(event)
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                log.exception("Kline stream consumer failed; restarting")
-                await asyncio.sleep(3)
+                except asyncio.TimeoutError:
+                    if stream_task and stream_task.done():
+                        await stream_task
+                        stream_task = None
+                        active_symbols = []
+        finally:
+            if stream_task:
+                stream_task.cancel()
+                await asyncio.gather(stream_task, return_exceptions=True)
