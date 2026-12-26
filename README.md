@@ -57,13 +57,14 @@ Environment variables override defaults in `backend/app/config.py`. The minimum 
 
 ## Data coverage and limitations
 
-- Current open interest is available per symbol; historical open-interest statistics are limited to the latest 30 days and up to 500 records per request.
-- Global long/short account ratio and taker buy/sell ratio endpoints expose rolling recent history (documented as 30 days, up to 500 records per request). This service captures fresh observations for longer-running future analysis.
+- Current open interest is available per symbol; historical open-interest statistics are limited to the latest month and up to 500 records per request.
+- Global long/short account ratio and taker buy/sell ratio endpoints expose rolling 30-day history, with up to 500 records per request. The service captures fresh observations for longer-running future analysis.
+- The official Futures Data endpoints have their own request-count limits (1,000 requests per 5 minutes for these endpoints); do not treat their zero IP-weight value as unlimited capacity.
 - Order-book snapshots are not a historical archive supplied by the exchange. This service stores snapshots only from the time it is running; snapshots are collected in rotating batches.
 - Binance WebSocket connections are time-limited and may disconnect; the collector reconnects with exponential backoff and refreshes subscriptions when the eligible universe changes.
 - Binance rate limits vary by endpoint and can change. The client paces requests by endpoint weight using a conservative configurable local budget and records `X-MBX-USED-WEIGHT-1M`. This budget is not a claim about Binance's published limit.
 - Funding is sourced from the all-symbol premium-index endpoint. Derivatives statistics are refreshed per eligible symbol; incomplete endpoint responses are stored as null rather than fabricated.
-- REST candle bootstrap may take time for a large eligible universe. The collector requests a bounded recent history (default 500 bars per timeframe) and persists only candles whose close time has passed.
+- REST candle bootstrap may take time for a large eligible universe. The collector requests a bounded recent history (default 300 bars per timeframe) and persists only candles whose close time has passed.
 
 ## Safety boundary
 
