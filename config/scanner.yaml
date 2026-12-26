@@ -1,0 +1,16 @@
+market:
+  min_quote_volume_usdt: 10000000
+  timeframes: [15m, 1h, 4h, 1d]
+  candle_limit: 500
+  derivative_refresh_seconds: 300
+  orderbook_refresh_seconds: 30
+  orderbook_symbols_per_cycle: 25
+  orderbook_depth_limit: 100
+  websocket_symbols_per_connection: 200
+rate_limits:
+  max_requests_per_minute: 1200 # local request-weight budget, not Binance's published ceiling
+  max_concurrent_requests: 8
+risk:
+  mode: manual
+  account_balance_usdt: null
+  risk_percent: null
