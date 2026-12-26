@@ -1,7 +1,7 @@
 market:
   min_quote_volume_usdt: 10000000
   timeframes: [15m, 1h, 4h, 1d]
-  candle_limit: 500
+  candle_limit: 300
   derivative_refresh_seconds: 300
   orderbook_refresh_seconds: 30
   orderbook_symbols_per_cycle: 25
