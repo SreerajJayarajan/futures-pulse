@@ -1,4 +1,7 @@
 from functools import lru_cache
+from pathlib import Path
+import os
+import yaml
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -27,4 +30,33 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    # YAML supplies defaults; environment variables take precedence.
+    config_path = Path(__file__).resolve().parents[2] / "config" / "scanner.yaml"
+    yaml_values = yaml.safe_load(config_path.read_text()) if config_path.exists() else {}
+    market = (yaml_values or {}).get("market", {})
+    limits = (yaml_values or {}).get("rate_limits", {})
+    defaults = {
+        "min_quote_volume_usdt": market.get("min_quote_volume_usdt"),
+        "timeframes": market.get("timeframes"),
+        "candle_limit": market.get("candle_limit"),
+        "derivative_refresh_seconds": market.get("derivative_refresh_seconds"),
+        "orderbook_refresh_seconds": market.get("orderbook_refresh_seconds"),
+        "orderbook_symbols_per_cycle": market.get("orderbook_symbols_per_cycle"),
+        "orderbook_depth_limit": market.get("orderbook_depth_limit"),
+        "websocket_symbols_per_connection": market.get("websocket_symbols_per_connection"),
+        "max_requests_per_minute": limits.get("max_requests_per_minute"),
+        "max_concurrent_requests": limits.get("max_concurrent_requests"),
+    }
+    env_names = {
+        "min_quote_volume_usdt": "MIN_QUOTE_VOLUME_USDT", "timeframes": "TIMEFRAMES",
+        "candle_limit": "CANDLE_LIMIT", "derivative_refresh_seconds": "DERIVATIVE_REFRESH_SECONDS",
+        "orderbook_refresh_seconds": "ORDERBOOK_REFRESH_SECONDS",
+        "orderbook_symbols_per_cycle": "ORDERBOOK_SYMBOLS_PER_CYCLE",
+        "orderbook_depth_limit": "ORDERBOOK_DEPTH_LIMIT",
+        "websocket_symbols_per_connection": "WEBSOCKET_SYMBOLS_PER_CONNECTION",
+        "max_requests_per_minute": "MAX_REQUESTS_PER_MINUTE",
+        "max_concurrent_requests": "MAX_CONCURRENT_REQUESTS",
+    }
+    values = {key: value for key, value in defaults.items()
+              if value is not None and not os.getenv(env_names[key])}
+    return Settings(**values)
