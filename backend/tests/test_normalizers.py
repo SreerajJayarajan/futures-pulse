@@ -18,3 +18,10 @@ def test_normalize_kline_marks_only_fully_closed_candle():
 def test_orderbook_imbalance():
     result = orderbook_imbalance({"bids":[["100","6"]],"asks":[["101","4"]]}, levels=5)
     assert result["imbalance"] == 0.2
+
+def test_yaml_config_is_loaded():
+    from app.config import get_settings
+    settings = get_settings()
+    assert settings.min_quote_volume_usdt == 10_000_000
+    assert settings.candle_limit == 300
+    assert settings.timeframes == ["15m", "1h", "4h", "1d"]
