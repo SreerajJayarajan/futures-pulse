@@ -66,8 +66,10 @@ class BinanceUSDMClient:
     async def ticker_24h(self):
         return await self._get("/fapi/v1/ticker/24hr", weight=40)
 
-    async def klines(self, symbol: str, interval: str, limit: int = 500):
-        return await self._get("/fapi/v1/klines", {"symbol": symbol, "interval": interval, "limit": min(limit, 1500)})
+    async def klines(self, symbol: str, interval: str, limit: int = 300):
+        safe_limit = min(limit, 1500)
+        weight = 1 if safe_limit < 100 else (2 if safe_limit < 500 else (5 if safe_limit <= 1000 else 10))
+        return await self._get("/fapi/v1/klines", {"symbol": symbol, "interval": interval, "limit": safe_limit}, weight=weight)
 
     async def premium_index(self):
         return await self._get("/fapi/v1/premiumIndex", weight=10)
