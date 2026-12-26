@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     orderbook_refresh_seconds: int = 30
     orderbook_symbols_per_cycle: int = 25
     orderbook_depth_limit: int = 100
-    candle_limit: int = 500
+    candle_limit: int = 300
     websocket_symbols_per_connection: int = 200
     request_timeout_seconds: float = 12.0
     max_concurrent_requests: int = 8
