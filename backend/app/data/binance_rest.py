@@ -27,25 +27,38 @@ class BinanceUSDMClient:
 
     async def _get(self, path: str, params: dict[str, Any] | None = None, *, weight: int = 1):
         async with self._semaphore:
-            await self.limiter.acquire(weight)
-            try:
-                response = await self._client.get(path, params=params)
-                self.limiter.observe_headers(response.headers)
-                if response.status_code in (418, 429):
-                    retry_after = float(response.headers.get("Retry-After", "2"))
-                    log.warning("Binance throttled request (%s); pausing %.1fs", response.status_code, retry_after)
-                    await asyncio.sleep(min(max(retry_after, 1), 60))
+            last_error = None
+            for attempt in range(4):
+                await self.limiter.acquire(weight)
+                try:
+                    response = await self._client.get(path, params=params)
+                    self.limiter.observe_headers(response.headers)
+                    if response.status_code == 429:
+                        delay = float(response.headers.get("Retry-After", str(2 ** attempt)))
+                        log.warning("Binance rate limit response; retrying in %.1fs", delay)
+                        await asyncio.sleep(min(max(delay, 1), 60))
+                        last_error = BinanceAPIError("Binance HTTP 429 rate limit")
+                        continue
+                    if response.status_code == 418:
+                        delay = float(response.headers.get("Retry-After", "120"))
+                        raise BinanceAPIError(f"Binance IP ban response (418); stop requests and wait at least {delay:.0f}s")
+                    if response.status_code >= 500:
+                        last_error = BinanceAPIError(f"Binance server error {response.status_code}")
+                        await asyncio.sleep(min(2 ** attempt, 15))
+                        continue
                     response.raise_for_status()
-                response.raise_for_status()
-                payload = response.json()
-                if isinstance(payload, dict) and "code" in payload and payload.get("code", 0) < 0:
-                    raise BinanceAPIError(f"Binance error {payload.get('code')}: {payload.get('msg')}")
-                return payload
-            except (httpx.TimeoutException, httpx.NetworkError):
-                log.exception("Transient Binance network error for %s", path)
-                raise
-            except httpx.HTTPStatusError as exc:
-                raise BinanceAPIError(f"HTTP {exc.response.status_code} for {path}: {exc.response.text[:300]}") from exc
+                    payload = response.json()
+                    if isinstance(payload, dict) and "code" in payload and payload.get("code", 0) < 0:
+                        raise BinanceAPIError(f"Binance error {payload.get('code')}: {payload.get('msg')}")
+                    return payload
+                except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                    last_error = exc
+                    log.warning("Transient Binance network error for %s: %s", path, exc)
+                    if attempt < 3:
+                        await asyncio.sleep(min(2 ** attempt, 15))
+                except httpx.HTTPStatusError as exc:
+                    raise BinanceAPIError(f"HTTP {exc.response.status_code} for {path}: {exc.response.text[:300]}") from exc
+            raise BinanceAPIError(f"Binance request failed after retries for {path}: {last_error}")
 
     async def exchange_info(self):
         return await self._get("/fapi/v1/exchangeInfo")
